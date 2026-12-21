@@ -1,0 +1,20 @@
+{
+  "name": "Gestão de Paradas",
+  "short_name": "Paradas",
+  "description": "Controle de paradas de máquinas por célula, com indicadores e relatórios.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#07081a",
+  "theme_color": "#0f1230",
+  "lang": "pt-BR",
+  "icons": [
+    {
+      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='96' fill='%230f1230'/%3E%3Ccircle cx='256' cy='220' r='118' fill='none' stroke='%234d7cff' stroke-width='18'/%3E%3Cpath d='M256 140 L256 220 L310 258' fill='none' stroke='%2300e5ff' stroke-width='18' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='256' cy='220' r='10' fill='%23bf5bff'/%3E%3Crect x='176' y='330' width='28' height='52' rx='6' fill='%23ff1a1a'/%3E%3Crect x='216' y='310' width='28' height='72' rx='6' fill='%23ff8a00'/%3E%3Crect x='256' y='290' width='28' height='92' rx='6' fill='%23fff200'/%3E%3Crect x='296' y='310' width='28' height='72' rx='6' fill='%2300e5ff'/%3E%3Crect x='336' y='330' width='28' height='52' rx='6' fill='%23bf5bff'/%3E%3C/svg%3E",
+      "sizes": "512x512",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
