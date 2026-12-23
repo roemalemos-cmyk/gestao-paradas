@@ -1,5 +1,5 @@
 // ============================================================
-// GESTÃO DE PARADAS - APP PRINCIPAL (V2)
+// GESTÃO DE PARADAS - APP PRINCIPAL (V3)
 // ============================================================
 
 const SUPABASE_URL='https://jjdnxtodpdmvhgeoyehd.supabase.co';
@@ -64,30 +64,49 @@ function wdR(a,b){let c=0;for(let d=new Date(a+'T12:00:00');;d.setDate(d.getDate
 function diasPer(a,b){if(!a||!b)return 0;if(b>today)b=today;if(a>b)return 0;let y=+a.slice(0,4),m=+a.slice(5,7),tot=0;
  while(true){const ym=y+'-'+pad(m);if(ym>b.slice(0,7))break;const f=ym+'-01',last=iso(new Date(y,m,0)),ini=f>a?f:a,fim=last<b?last:b,whole=ini===f&&(fim===last||(ym===curYM&&fim===today));
   tot+=whole?(ym===curYM?decor(ym):dias(ym)):wdR(ini,fim);m++;if(m>12){m=1;y++}}return tot}
-function dispPerf(){const ms=mset(F),tu=F.turno?[F.turno]:TURN,P={};S.prod_mensal.filter(x=>x.ym===curYM).forEach(x=>{P[x.maquina_id+'|'+x.turno]=x});const sl=new Map();
- Object.entries(P).forEach(([k,v])=>{const [mid,t]=k.split('|');if(ms.has(mid)&&tu.includes(t)&&Object.keys(v).length)sl.set(k,+v.h||8)});
- const ls=lan(F,F.from,F.to);ls.forEach(l=>{const k=l.maquina_id+'|'+(l.turno||'1');if(!sl.has(k))sl.set(k,(P[k]&&+P[k].h)||8)});
- const dp=diasPer(F.from,F.to),disp=[...sl.values()].reduce((a,h)=>a+h*dp,0),ph=ls.reduce((a,l)=>a+(+l.min||0),0)/60;
+
+function dispPerf(){
+ const ms=mset(F),tu=F.turno?[F.turno]:TURN;
+ const ls=S.lancamentos.filter(l=>ms.has(l.maquina_id)&&l.data>=F.from&&l.data<=F.to&&(!F.turno||l.turno===F.turno));
+ const dp=diasPer(F.from,F.to);
+ const disp=S.maquinas.filter(m=>ms.has(m.id)).reduce((a,m)=>a+(+m.hdia||8)*dp,0);
+ const ph=ls.filter(l=>l.tipo==='parada').reduce((a,l)=>a+(+l.min||0),0)/60;
  const c1=disp>0?(()=>{const d=Math.max(0,(disp-ph)/disp);return kpiC(LVC[lvl(d)],pc(d),'Disponibilidade',`Disp. ${n1(disp)} h · paradas ${n1(ph)} h`)})():kpiC('var(--mut)','—','Disponibilidade','Sem horas disponíveis no período');
- let real=0,ideal=0;Object.entries(P).forEach(([k,v])=>{const [mid,t]=k.split('|');if(!ms.has(mid)||!tu.includes(t)||!(+v.cad>0))return;
-  const pr=S.lancamentos.filter(l=>l.data.slice(0,7)===curYM&&l.maquina_id===mid&&(l.turno||'1')===t&&gp(l.parada_id)).reduce((a,l)=>a+(+l.min||0),0)/60;
-  real+=+v.real||0;ideal+=Math.max(0,(+v.h||8)*decor(curYM)-pr)*(+v.cad)});
- const c2=ideal>0?kpiC(LVC[lvl(real/ideal)],pc(real/ideal),'Performance (mês atual)',`${n0(real)} de ${n0(ideal)} peças possíveis`):kpiC('var(--mut)','—','Performance (mês atual)','Informe cadência e realizadas em Cadastros');
- return c1+c2}
-function resChart(){const sel=mset(F),ms=S.maquinas.filter(m=>sel.has(m.id)&&(+m.cap_h>0||+m.prod_mes>0)),lvl1=F.maq||F.cell,
- key=m=>lvl1?m.id:F.setor?(m.cell_id||''):((gc(m.cell_id)||{}).setor_id||''),
- nome=k=>lvl1?(gm(k)||{}).nome:F.setor?(gc(k)||{nome:'Sem célula'}).nome:(S.setores.find(x=>x.id===k)||{nome:'Sem setor'}).nome,
- nivel=lvl1?(F.maq?'máquina':'máquinas da célula'):F.setor?'células do setor':'setores',
- tt=`<h2>📈 Capacidade × produzido × projeção — ${nivel} (mês atual)</h2>`;
- if(!ms.length)return `<div class="card">${tt}<span class="mut">Preencha <b>Capacidade por hora</b> e <b>Produzido</b> no cadastro de máquinas (aba Cadastros).</span></div>`;
- const G={};ms.forEach(m=>{const k=key(m),o=G[k]=G[k]||{k,cap:0,prod:0},dd=dias(curYM),dc=decor(curYM);o.cap+=(+m.cap_h||0)*(+m.hdia||8)*dd;o.prod+=+m.prod_mes||0;o.proj=(o.proj||0)+(dc>0?(+m.prod_mes||0)/dc*dd:0)});
+ const ym=curYM;
+ const lsMes=S.lancamentos.filter(l=>ms.has(l.maquina_id)&&l.data.slice(0,7)===ym&&(!F.turno||l.turno===F.turno));
+ let real=0,ideal=0;
+ S.maquinas.filter(m=>ms.has(m.id)).forEach(m=>{
+  const cap=(+m.cap_h||0)*(+m.hdia||8)*dias(ym);
+  const parMin=lsMes.filter(l=>l.maquina_id===m.id&&l.tipo==='parada').reduce((a,l)=>a+(+l.min||0),0);
+  const boas=lsMes.filter(l=>l.maquina_id===m.id).reduce((a,l)=>a+(+l.boas||0),0);
+  real+=boas;ideal+=Math.max(0,cap-(parMin/60)*(+m.cap_h||0));
+ });
+ const c2=ideal>0?kpiC(LVC[lvl(real/ideal)],pc(real/ideal),'Performance (mês atual)',`${n0(real)} de ${n0(ideal)} peças possíveis`):kpiC('var(--mut)','—','Performance (mês atual)','Importe o HTML para calcular');
+ return c1+c2;
+}
+
+function resChart(){
+ const sel=mset(F),ms=S.maquinas.filter(m=>sel.has(m.id)&&(+m.cap_h>0)),lvl1=F.maq||F.cell,
+  key=m=>lvl1?m.id:F.setor?(m.cell_id||''):((gc(m.cell_id)||{}).setor_id||''),
+  nome=k=>lvl1?(gm(k)||{}).nome:F.setor?(gc(k)||{nome:'Sem célula'}).nome:(S.setores.find(x=>x.id===k)||{nome:'Sem setor'}).nome,
+  nivel=lvl1?(F.maq?'máquina':'máquinas da célula'):F.setor?'células do setor':'setores',
+  tt=`<h2>📈 Capacidade × produzido × projeção — ${nivel} (mês atual)</h2>`;
+ if(!ms.length)return `<div class="card">${tt}<span class="mut">Nenhuma máquina com capacidade cadastrada.</span></div>`;
+ const ym=curYM,G={};
+ ms.forEach(m=>{const k=key(m),o=G[k]=G[k]||{k,cap:0,prod:0},dd=dias(ym),dc=decor(ym);
+  o.cap+=(+m.cap_h||0)*(+m.hdia||8)*dd;
+  const boas=S.lancamentos.filter(l=>l.maquina_id===m.id&&l.data.slice(0,7)===ym).reduce((a,l)=>a+(+l.boas||0),0);
+  o.prod+=boas;o.proj=(o.proj||0)+(dc>0?boas/dc*dd:0);
+ });
  const A=Object.values(G).map(o=>({...o,n:nome(o.k)})),n=A.length,sc=A.reduce((a,o)=>a+o.cap,0),sp=A.reduce((a,o)=>a+o.prod,0),sj=A.reduce((a,o)=>a+o.proj,0);
  const W=760,H=300,L=58,R=14,T=14,B=n>6?62:36,mx=Math.max(1,...A.map(o=>Math.max(o.cap,o.prod,o.proj)))*1.08,X=i=>L+(i+.5)/n*(W-L-R),Y=v=>T+(1-v/mx)*(H-T-B);
  const C1='#1e90ff',C2='#ff8a00',C3='#fff200',pts=f=>A.map((o,i)=>X(i).toFixed(1)+','+Y(o[f]).toFixed(1)).join(' ');
  const ser=(f,c,dash)=>`<polyline points="${pts(f)}" fill="none" stroke="${c}" stroke-width="2.5" ${dash?'stroke-dasharray="7 5"':''} style="filter:drop-shadow(0 0 4px ${c})"/>`+A.map((o,i)=>`<circle cx="${X(i).toFixed(1)}" cy="${Y(o[f]).toFixed(1)}" r="4" fill="${c}"/>`).join('');
  let g='';for(let i=0;i<=5;i++){const v=mx*i/5,yy=Y(v).toFixed(1);g+=`<line x1="${L}" x2="${W-R}" y1="${yy}" y2="${yy}" stroke="var(--bd)"/><text x="${L-6}" y="${(+yy+3).toFixed(1)}" text-anchor="end" font-size="10" style="fill:var(--mut)">${n0(v)}</text>`}
  A.forEach((o,i)=>{const x=X(i).toFixed(1),y=H-B+16,t=esc(o.n.length>16?o.n.slice(0,15)+'…':o.n);g+=n>6?`<text x="${x}" y="${y}" font-size="10" text-anchor="end" transform="rotate(-35 ${x} ${y})" style="fill:var(--mut)">${t}</text>`:`<text x="${x}" y="${y}" font-size="11" text-anchor="middle" style="fill:var(--mut)">${t}</text>`});
- return `<div class="card">${tt}<div style="margin-bottom:6px"><span style="color:${C1};text-shadow:0 0 8px ${C1}">━ Capacidade do mês: ${n0(sc)}</span> · <span style="color:${C2};text-shadow:0 0 8px ${C2}">━ Produzido: ${n0(sp)}${sc?' ('+pc(sp/sc)+')':''}</span> · <span style="color:${C3};text-shadow:0 0 8px ${C3}">┅ Projeção do mês: ${n0(sj)}${sc?' ('+pc(sj/sc)+')':''}</span></div><div class="tw"><svg viewBox="0 0 ${W} ${H}" style="width:100%;min-width:560px;height:auto">${g}${ser('cap',C1)}${ser('prod',C2)}${ser('proj',C3,true)}</svg></div></div>`}
+ return `<div class="card">${tt}<div style="margin-bottom:6px"><span style="color:${C1};text-shadow:0 0 8px ${C1}">━ Capacidade do mês: ${n0(sc)}</span> · <span style="color:${C2};text-shadow:0 0 8px ${C2}">━ Produzido: ${n0(sp)}${sc?' ('+pc(sp/sc)+')':''}</span> · <span style="color:${C3};text-shadow:0 0 8px ${C3}">┅ Projeção do mês: ${n0(sj)}${sc?' ('+pc(sj/sc)+')':''}</span></div><div class="tw"><svg viewBox="0 0 ${W} ${H}" style="width:100%;min-width:560px;height:auto">${g}${ser('cap',C1)}${ser('prod',C2)}${ser('proj',C3,true)}</svg></div></div>`;
+}
+
 function prodRows(){const ms=mset(F),P={};S.prod_mensal.filter(x=>x.ym===curYM).forEach(x=>{P[x.maquina_id+'|'+x.turno]=x}),out=[];
  S.maquinas.filter(m=>ms.has(m.id)).forEach(m=>(F.turno?[F.turno]:TURN).forEach(t=>{const v=P[m.id+'|'+t];if(!v||!(+v.prog>0))return;
   const prog=+v.prog,real=+v.real||0,cad=+v.cad||0,hd=+v.h||8,dr=Math.max(0,dias(curYM)-decor(curYM)),horas=dr*hd,cap=horas*cad,proj=real+cap,pp=proj/prog;
@@ -122,7 +141,7 @@ function rastreioOP(){
  ${perdaTotal>0?`<div class="al r" style="margin-top:10px"><b>⚠ Perda total entre etapas: ${n0(perdaTotal)} peças</b>A diferença entre o que saiu de uma operação e o que entrou na próxima está destacada na tabela acima.</div>`:`<div class="al" style="margin-top:10px;border-color:#39ff88;color:#39ff88"><b>✅ Sem perda entre etapas</b>Os números de peças boas batem entre as operações.</div>`}</div>`}
 
 function lanc(){const ms=S.maquinas.map(m=>({id:m.id,nome:`${(gc(m.cell_id)||{}).nome||'?'} › ${m.nome}`}));const mos=[...new Set(S.lancamentos.map(l=>l.data.slice(0,7)))].sort().reverse(),lst=[...S.lancamentos].filter(l=>!LM||l.data.slice(0,7)===LM).sort((a,b)=>b.data.localeCompare(a.data));
- return `<div class="card"><h2>Importar HTML do sistema</h2><div class="fl"><input type="file" id="imp-file" accept=".html,.htm"><button class="p" data-imp>Importar HTML</button></div><p class="mut">Selecione o arquivo HTML exportado pelo sistema da fábrica (relatório de apontamentos). O app lê máquina, data, hora, turno, registro, OP, operação, duração, produzidas, rejeitadas e boas.</p></div>
+ return `<div class="card"><h2>Importar HTML do sistema</h2><div class="fl"><input type="file" id="imp-file" accept=".html,.htm"><button class="p" data-imp>Importar HTML</button></div><p class="mut">Selecione o arquivo HTML exportado pelo sistema da fábrica (relatório de apontamentos). O app agrupa as linhas por máquina, dia, turno, OP e parada e grava só o resumo diário.</p></div>
  <div class="card"><h2>Novo lançamento</h2><div class="fl"><label>Data<input type="date" id="l_d" value="${today}"></label><label>Máquina<select id="l_m">${opt(ms)}</select></label><label>Parada<select id="l_p">${opt(S.paradas)}</select></label><label>Turno<select id="l_t">${tOpt('1','Sem turno')}</select></label><label>Minutos<input type="number" min="0" id="l_n" style="width:90px"></label><button class="p" data-addl>Lançar</button></div></div>
  <div class="card"><h2>Lançamentos (${lst.length} de ${S.lancamentos.length})</h2><div class="fl" style="margin-bottom:8px"><label>Mês<select data-lmf><option value="">Todos</option>${mos.map(m=>`<option value="${m}"${m===LM?' selected':''}>${m}</option>`).join('')}</select></label></div><div class="tw"><table><tr><th>Data</th><th>Máquina</th><th>Parada</th><th>OF/OP</th><th>Op.</th><th>Turno</th><th>Min</th><th>Boas</th><th>Rej.</th><th></th></tr>${lst.map(l=>`<tr><td>${l.data}</td><td>${esc((gm(l.maquina_id)||{}).nome||'?')}</td><td>${esc((gp(l.parada_id)||{}).nome||'?')}</td><td>${esc(l.of||'')}</td><td>${l.operacao||''}</td><td><select data-lt="${l.id}">${tOpt(l.turno,'—')}</select></td><td><input type="number" style="width:80px" data-lm="${l.id}" value="${l.min}"></td><td>${n0(l.boas||0)}</td><td>${n0(l.rejeitado||0)}</td><td><button data-dl="${l.id}">✕</button></td></tr>`).join('')}</table></div></div>`}
 
@@ -220,40 +239,42 @@ async function importarHTML(){
  if(!linhas.length)return alert('Nenhuma linha reconhecida nesse HTML.');
  const cell=getCellPadrao();if(!cell)return alert('Crie pelo menos um setor e uma célula em Cadastros primeiro.');
 
+ const grupos=window.Importador.agrupar(linhas);
+
  const mapaMaq={};S.maquinas.forEach(m=>{mapaMaq[window.Importador.normNome(m.nome)]=m.id});
  const mapaPar={};S.paradas.forEach(p=>{if(p.cod)mapaPar[String(p.cod).trim()]=p.id});
 
  let importadas=0,ignoradas=0;const maqNaoEncontradas=new Set();
 
- for(const l of linhas){
-  const mid=mapaMaq[window.Importador.normNome(l.maquina)];
-  if(!mid){maqNaoEncontradas.add(l.maquina);ignoradas++;continue}
+ for(const g of grupos){
+  const mid=mapaMaq[window.Importador.normNome(g.maquina)];
+  if(!mid){maqNaoEncontradas.add(g.maquina);ignoradas++;continue}
 
-  if(l.isProducao){
+  if(g.isProducao){
    const {error}=await sb.from('lancamentos').insert({
-    cell_id:cell,maquina_id:mid,parada_id:null,data:l.data,turno:l.turno,
-    min:0,of:l.of,operacao:l.operacao,boas:l.boas,rejeitado:l.rejeitado,
-    producao_prevista:l.previsto,hora_inicio:l.inicio,hora_fim:l.fim,tipo:'producao',created_by:U.id
+    cell_id:cell,maquina_id:mid,parada_id:null,data:g.data,turno:g.turno,
+    min:0,of:g.of,operacao:g.operacao,boas:g.boas,rejeitado:g.rejeitado,
+    producao_prevista:g.producao_prevista,tipo:'producao',created_by:U.id
    });
    if(!error)importadas++;else ignoradas++;
   } else {
-   const {cod,nome}=window.Importador.parseParada(l.registro);
+   const {cod,nome}=g.parada;
    let pid=mapaPar[cod];
    if(!pid){
-    const np={nome,cod,cat:window.Importador.categorizar(l.registro),lim:0,cell_id:cell};
+    const np={nome,cod,cat:window.Importador.categorizar(nome),lim:0,cell_id:cell};
     const {data}=await sb.from('paradas').insert(np).select().single();
     if(data){pid=data.id;mapaPar[cod]=pid;S.paradas.push(data)}
    }
    const {error}=await sb.from('lancamentos').insert({
-    cell_id:cell,maquina_id:mid,parada_id:pid,data:l.data,turno:l.turno,
-    min:l.duracao,of:l.of,operacao:l.operacao,boas:l.boas,rejeitado:l.rejeitado,
-    producao_prevista:l.previsto,hora_inicio:l.inicio,hora_fim:l.fim,tipo:'parada',created_by:U.id
+    cell_id:cell,maquina_id:mid,parada_id:pid,data:g.data,turno:g.turno,
+    min:g.min,of:g.of,operacao:g.operacao,boas:g.boas,rejeitado:g.rejeitado,
+    producao_prevista:g.producao_prevista,tipo:'parada',created_by:U.id
    });
    if(!error)importadas++;else ignoradas++;
   }
  }
 
- let msg=`Importação concluída!\n• ${importadas} linhas importadas\n• ${ignoradas} linhas ignoradas`;
+ let msg=`Importação concluída!\n• ${importadas} registros diários gravados\n• ${ignoradas} ignorados`;
  if(maqNaoEncontradas.size)msg+=`\n\n⚠ Máquinas não encontradas no cadastro:\n${[...maqNaoEncontradas].join(', ')}`;
  alert(msg);
  await boot();
