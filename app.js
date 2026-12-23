@@ -1,5 +1,5 @@
 // ============================================================
-// GESTÃO DE PARADAS - APP PRINCIPAL
+// GESTÃO DE PARADAS - APP PRINCIPAL (V2)
 // ============================================================
 
 const SUPABASE_URL='https://jjdnxtodpdmvhgeoyehd.supabase.co';
@@ -51,7 +51,7 @@ function capa(){
  +`<div class="cols"><div class="card"><h2>Principais ofensores (período)</h2>${bars(top,top[0]&&top[0].min)}</div>
  <div class="card"><h2>Top 10 do mês atual vs mês anterior</h2><div class="mut" style="margin-bottom:6px"><span style="color:var(--cur)">■ Mês atual (${curYM})</span> · <span style="color:var(--prv)">■ Mês anterior (${prevYM})</span></div>${c10.map(x=>`<div class="row"><div class="l" title="${esc(x.m)}">${esc(x.m)}</div><div><div class="t s"><i style="width:${x.cur/mx*100}%;background:var(--cur);color:var(--cur)"></i></div><div class="t s"><i style="width:${x.prv/mx*100}%;background:var(--prv);color:var(--prv)"></i></div></div><div class="v"><span style="color:var(--cur)">${fmt(x.cur)}</span><br><span style="color:var(--prv)">${fmt(x.prv)}</span></div></div>`).join('')||'<span class="mut">Sem dados.</span>'}</div></div>`+prodHTML()}
 
-const ENT={setores:{t:'Setores',f:[['nome','Nome','t']]},cells:{t:'Células',f:[['nome','Nome','t'],['setor_id','Setor','s:setores']]},maquinas:{t:'Máquinas',f:[['nome','Nome','t'],['cell_id','Célula','s:cells'],['cap_h','Capacidade por hora (peças/h)','n'],['prod_mes','Produzido no mês (peças)','n'],['hdia','Horas/dia (vazio = 8)','n']]},paradas:{t:'Paradas',f:[['cod','Código','t'],['nome','Parada','t'],['cat','Categoria','c'],['lim','Limite padrão (min/dia)','n']]}};
+const ENT={setores:{t:'Setores',f:[['nome','Nome','t']]},cells:{t:'Células',f:[['nome','Nome','t'],['setor_id','Setor','s:setores']]},maquinas:{t:'Máquinas',f:[['nome','Nome','t'],['cell_id','Célula','s:cells'],['operacao','Operação','n'],['cap_h','Capacidade por hora (peças/h)','n'],['prod_mes','Produzido no mês (peças)','n'],['hdia','Horas/dia (vazio = 8)','n']]},paradas:{t:'Paradas',f:[['cod','Código','t'],['nome','Parada','t'],['cat','Categoria','c'],['lim','Limite padrão (min/dia)','n']]}};
 
 function cad(){const ym=curYM;
  return `<div class="card"><h2>Calendário de ${ym}</h2><div class="fl"><label>Dias trabalhados no mês<input type="number" min="1" data-cfg="dias" value="${dias(ym)}"></label><label>Dias trabalhados até agora<input type="number" min="1" data-cfg="dias_decorridos" value="${decor(ym)}"></label></div></div>`
@@ -195,7 +195,7 @@ document.addEventListener('click',async e=>{const b=e.target.closest('button');i
  else if(d.add){const eName=d.add;
   if(eName==='setores'){const{data}=await sb.from('setores').insert({nome:'Novo setor'}).select().single();if(data)S.setores.push(data)}
   else if(eName==='cells'){const sid=S.setores[0]?.id;if(!sid)return alert('Crie um setor primeiro');const{data}=await sb.from('cells').insert({nome:'Nova célula',setor_id:sid}).select().single();if(data)S.cells.push(data)}
-  else if(eName==='maquinas'){const cell=getCellPadrao();if(!cell)return alert('Crie uma célula primeiro');const{data}=await sb.from('maquinas').insert({nome:'Nova máquina',cell_id:cell,cap_h:0,prod_mes:0,hdia:8}).select().single();if(data)S.maquinas.push(data)}
+  else if(eName==='maquinas'){const cell=getCellPadrao();if(!cell)return alert('Crie uma célula primeiro');const{data}=await sb.from('maquinas').insert({nome:'Nova máquina',cell_id:cell,operacao:0,cap_h:0,prod_mes:0,hdia:8}).select().single();if(data)S.maquinas.push(data)}
   else if(eName==='paradas'){const cell=getCellPadrao();if(!cell)return alert('Crie uma célula primeiro');const{data}=await sb.from('paradas').insert({nome:'Nova parada',cod:'',cat:'pr',lim:0,cell_id:cell}).select().single();if(data)S.paradas.push(data)}
   draw()}
  else if(d.del){const[x,id]=d.del.split(':');await sb.from(x).delete().eq('id',id);S[x]=S[x].filter(y=>y.id!==id);draw()}
@@ -220,40 +220,42 @@ async function importarHTML(){
  if(!linhas.length)return alert('Nenhuma linha reconhecida nesse HTML.');
  const cell=getCellPadrao();if(!cell)return alert('Crie pelo menos um setor e uma célula em Cadastros primeiro.');
 
- // Máquinas e paradas existentes
- const mapaMaq={};S.maquinas.forEach(m=>{if(m.cell_id===cell)mapaMaq[m.nome.toLowerCase()]=m.id});
- const mapaPar={};S.paradas.forEach(p=>{if(p.cell_id===cell)mapaPar[String(p.cod||'').trim()]=p.id});
+ const mapaMaq={};S.maquinas.forEach(m=>{mapaMaq[window.Importador.normNome(m.nome)]=m.id});
+ const mapaPar={};S.paradas.forEach(p=>{if(p.cod)mapaPar[String(p.cod).trim()]=p.id});
 
- let maqNovas=0,parNovas=0,linhasGravadas=0;
- const novasMaquinas=[],novasParadas=[];
+ let importadas=0,ignoradas=0;const maqNaoEncontradas=new Set();
 
  for(const l of linhas){
-  const mkey=l.maquina.toLowerCase();
-  let mid=mapaMaq[mkey];
-  if(!mid){const nm={id:uid(),nome:l.maquina,cell_id:cell,cap_h:0,prod_mes:0,hdia:8};novasMaquinas.push(nm);mapaMaq[mkey]=nm.id;mid=nm.id;maqNovas++}
+  const mid=mapaMaq[window.Importador.normNome(l.maquina)];
+  if(!mid){maqNaoEncontradas.add(l.maquina);ignoradas++;continue}
 
   if(l.isProducao){
-   // Gravação como apontamento de produção (não é parada)
    const {error}=await sb.from('lancamentos').insert({
     cell_id:cell,maquina_id:mid,parada_id:null,data:l.data,turno:l.turno,
     min:0,of:l.of,operacao:l.operacao,boas:l.boas,rejeitado:l.rejeitado,
     producao_prevista:l.previsto,hora_inicio:l.inicio,hora_fim:l.fim,tipo:'producao',created_by:U.id
    });
-   if(!error)linhasGravadas++;
+   if(!error)importadas++;else ignoradas++;
   } else {
    const {cod,nome}=window.Importador.parseParada(l.registro);
    let pid=mapaPar[cod];
-   if(!pid){const np={id:uid(),cod,nome,cat:window.Importador.categorizar(l.registro),lim:0,cell_id:cell};novasParadas.push(np);mapaPar[cod]=np.id;pid=np.id;parNovas++}
+   if(!pid){
+    const np={nome,cod,cat:window.Importador.categorizar(l.registro),lim:0,cell_id:cell};
+    const {data}=await sb.from('paradas').insert(np).select().single();
+    if(data){pid=data.id;mapaPar[cod]=pid;S.paradas.push(data)}
+   }
    const {error}=await sb.from('lancamentos').insert({
     cell_id:cell,maquina_id:mid,parada_id:pid,data:l.data,turno:l.turno,
     min:l.duracao,of:l.of,operacao:l.operacao,boas:l.boas,rejeitado:l.rejeitado,
     producao_prevista:l.previsto,hora_inicio:l.inicio,hora_fim:l.fim,tipo:'parada',created_by:U.id
    });
-   if(!error)linhasGravadas++;
+   if(!error)importadas++;else ignoradas++;
   }
  }
 
- alert(`Importação concluída!\n• ${linhasGravadas} linhas importadas\n• ${maqNovas} máquinas criadas\n• ${parNovas} paradas criadas\n\nRecarregando os dados...`);
+ let msg=`Importação concluída!\n• ${importadas} linhas importadas\n• ${ignoradas} linhas ignoradas`;
+ if(maqNaoEncontradas.size)msg+=`\n\n⚠ Máquinas não encontradas no cadastro:\n${[...maqNaoEncontradas].join(', ')}`;
+ alert(msg);
  await boot();
 }
 
