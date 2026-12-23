@@ -1,5 +1,5 @@
 // ============================================================
-// IMPORTADOR DO HTML DA FÁBRICA (V2 - normalizado)
+// IMPORTADOR DO HTML DA FÁBRICA (V3 - agrupado por dia)
 // ============================================================
 
 window.Importador = {
@@ -9,45 +9,32 @@ window.Importador = {
     if (p.length < 2) return 0;
     return (p[0] || 0) * 60 + (p[1] || 0) + (p[2] || 0) / 60;
   },
-
   dataBR(str) {
     if (!str) return '';
     const m = String(str).trim().match(/(\d{2})\/(\d{2})\/(\d{4})/);
     if (!m) return '';
     return `${m[3]}-${m[2]}-${m[1]}`;
   },
-
-  // Normaliza nome de máquina: "PR - 70" / "PR-070" / "pr-70" -> "PR-70"
   normNome(s) {
     if (!s) return '';
-    return String(s)
-      .toUpperCase()
-      .replace(/\s+/g, '')          // tira espaços
-      .replace(/-/g, '-');          // mantém hífen
+    return String(s).toUpperCase().replace(/\s+/g, '');
   },
-
   numBR(s) {
     if (!s) return 0;
     const n = parseFloat(String(s).replace(/\./g, '').replace(',', '.'));
     return isNaN(n) ? 0 : n;
   },
-
   lerHTML(textoHTML) {
     const parser = new DOMParser();
     const doc = parser.parseFromString(textoHTML, 'text/html');
     const linhas = [...doc.querySelectorAll('tr')];
     const out = [];
-
     linhas.forEach(tr => {
       const tds = [...tr.querySelectorAll('td')].map(td => td.textContent.trim());
       if (tds.length < 15) return;
-
       const maquina = tds[1] || '';
       const data = this.dataBR(tds[2]);
       if (!maquina || !data) return;
-
-      const inicio = tds[3] || '';
-      const fim = tds[4] || '';
       const turno = tds[6] || '';
       const registro = tds[7] || '';
       const of = tds[8] || '';
@@ -57,30 +44,43 @@ window.Importador = {
       const produzido = this.numBR(tds[14]);
       const rejeitado = this.numBR(tds[15]);
       const boas = this.numBR(tds[16]);
-
       const isProducao = /^produ/i.test(registro);
-
-      out.push({
-        maquina, data, inicio, fim, turno, registro,
-        of, operacao, duracao, previsto, produzido, rejeitado, boas,
-        isProducao
-      });
+      out.push({ maquina, data, turno, registro, of, operacao, duracao, previsto, produzido, rejeitado, boas, isProducao });
     });
-
     return out;
   },
-
   parseParada(registro) {
     const limpo = String(registro).replace(/\s*\[.*?\]\s*/g, '').trim();
     const m = limpo.match(/^(\d+)\s*-\s*(.+)$/);
     if (m) return { cod: m[1], nome: m[2].trim() };
     return { cod: '', nome: limpo || 'Parada sem nome' };
   },
-
   categorizar(registro) {
     const r = String(registro).toLowerCase();
     if (/manut|quebra|falha mec|eletr|hidraul|pneumat/.test(r)) return 'ma';
     if (/processo|engenharia|teste|setup|ajuste/.test(r)) return 'pr';
     return 'op';
+  },
+  agrupar(linhas) {
+    const G = {};
+    linhas.forEach(l => {
+      let chave, parada = null;
+      if (l.isProducao) {
+        chave = [this.normNome(l.maquina), l.data, l.turno, l.of, l.operacao, 'producao'].join('|');
+      } else {
+        parada = this.parseParada(l.registro);
+        chave = [this.normNome(l.maquina), l.data, l.turno, l.of, l.operacao, 'parada', parada.cod || parada.nome].join('|');
+      }
+      const g = G[chave] = G[chave] || {
+        maquina: l.maquina, data: l.data, turno: l.turno, of: l.of, operacao: l.operacao,
+        isProducao: l.isProducao, parada,
+        min: 0, boas: 0, rejeitado: 0, producao_prevista: 0
+      };
+      g.min += l.duracao;
+      g.boas += l.boas;
+      g.rejeitado += l.rejeitado;
+      g.producao_prevista += l.previsto;
+    });
+    return Object.values(G);
   }
 };
