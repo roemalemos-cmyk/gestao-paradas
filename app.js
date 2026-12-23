@@ -1,5 +1,5 @@
 // ============================================================
-// GESTÃO DE PARADAS - APP PRINCIPAL (V7)
+// GESTÃO DE PARADAS - APP PRINCIPAL (V8)
 // ============================================================
 
 const SUPABASE_URL='https://jjdnxtodpdmvhgeoyehd.supabase.co';
@@ -63,14 +63,24 @@ function capa(){
  const base=totProg>0?totProg:(totBoas+totRej);
  const pctQual=base>0?totBoas/base:0;
  const pctNQ = base>0?totRej/base:0;
+ const diffProg = totProg>0 ? totProg - totBoas - totRej : 0;
+ const diffPct  = totProg>0 ? diffProg/totProg : 0;
 
  const ls=lan(F,F.from,F.to),tot=ls.reduce((s,l)=>s+(+l.min||0),0),by={op:0,ma:0,pr:0};ls.forEach(l=>{const p=gp(l.parada_id);if(p)by[p.cat||'pr']=(by[p.cat||'pr']||0)+(+l.min||0)});
  const top=agg(ls).slice(0,10),cm=agg(lan(F,...mr(curYM))),pm=agg(lan(F,...mr(prevYM)));
  const pmap=Object.fromEntries(pm.map(x=>[x.m,x.min])),cmap=Object.fromEntries(cm.map(x=>[x.m,x.min])),c10=[...new Set([...cm,...pm].map(x=>x.m))].map(m=>({m,cur:cmap[m]||0,prv:pmap[m]||0})).sort((a,b)=>Math.max(b.cur,b.prv)-Math.max(a.cur,a.prv)).slice(0,10),mx=Math.max(1,...c10.map(x=>Math.max(x.cur,x.prv)));
  const al=lim(curYM,F);
 
+ const alertaDiv = (totProg>0 && Math.abs(diffProg)>100 && Math.abs(diffPct)>0.01)
+   ? `<div class="card"><h2>⚠ Alerta de divergência entre Programado, Boas e Sucata</h2>
+      <div class="al r"><b>Divergência de ${n0(Math.abs(diffProg))} peças (${pc(Math.abs(diffPct))} do programado)</b>
+      Programado: <b>${n0(totProg)}</b> · Boas: <b>${n0(totBoas)}</b> · Sucata: <b>${n0(totRej)}</b><br>
+      <span class="mut">A conta Programado − Boas − Sucata deveria ser ≈ 0. Revise a coluna "Produção Prevista" do HTML ou os lançamentos. ${diffProg>0?'Faltam peças contabilizadas.':'Sobram peças em relação ao programado.'}</span></div>
+     </div>` : '';
+
  return filtros()
  +(al.length?`<div class="card"><h2>⚠ Atenção — limites de tempo (mês atual)</h2>${al.map(alCard).join('')}</div>`:'')
+ +alertaDiv
  +`<div class="card"><h2>🔥 3 paradas mais críticas do mês atual</h2>${cm.slice(0,3).map((x,i)=>`<div class="al c"><b>${i+1}. ${esc(x.m)} <span class="mut">(${(CAT[x.cat]||CAT.pr).n})</span></b>${fmt(x.min)} no mês</div>`).join('')||'<span class="mut">Sem lançamentos no mês atual.</span>'}</div>`
  +`<div class="kp">
    <div class="kpi" style="color:var(--ac);border-top-color:var(--ac)"><b>${fmt(tot)}</b><span>Total parado no período</span></div>
@@ -149,4 +159,171 @@ function prodHTML(){const rs=prodRows(),tt=`<h2>🏭 Produção programada × re
  return `<div class="card">${tt}<div class="mut" style="margin-bottom:6px"><span style="color:var(--ma)">■ Realizado</span> · <span style="color:var(--prv)">▨ Falta</span></div>${bar}</div><div class="card"><h2>🎯 Consegue atingir o programado com as horas que faltam?</h2><div class="cols">${cards}</div></div>`}
 function prodCad(){const P={};S.prod_mensal.filter(x=>x.ym===curYM).forEach(x=>{P[x.maquina_id+'|'+x.turno]=x});
  return `<div class="card"><h2>Produção programada de ${curYM}</h2>`+(S.maquinas.length?`<div class="tw"><table><tr><th>Máquina</th><th>Turno</th><th>Programadas</th><th>Realizadas</th><th>Cadência (peças/h)</th><th>Horas/dia</th></tr>${S.maquinas.map(m=>TURN.map(t=>{const v=P[m.id+'|'+t]||{};return `<tr><td>${t==='1'?`<b>${esc(m.nome)}</b>`:''}</td><td>${t}º</td>${['prog','real','cad','h'].map(f=>`<td><input type="number" min="0" step="any" style="width:100px" data-pr="${m.id}|${t}|${f}" placeholder="${f==='h'?8:''}" value="${v[f]??''}"></td>`).join('')}</tr>`}).join('')).join('')}</table></div>`:'<span class="mut">Cadastre máquinas primeiro.</span>')+`</div>`}
-function limM(){return `<div class="card"><h2>Limite diário por máquina (min/dia)</h2>`+(S.maquinas.length&&S.par
+function limM(){return `<div class="card"><h2>Limite diário por máquina (min/dia)</h2>`+(S.maquinas.length&&S.paradas.length?`<div class="tw"><table><tr><th>Máquina</th>${S.paradas.map(p=>`<th>${esc(p.nome)}<br><span style="font-weight:400">padrão ${+p.lim||0}</span></th>`).join('')}</tr>${S.maquinas.map(m=>`<tr><td>${esc((gc(m.cell_id)||{}).nome||'?')} › ${esc(m.nome)}</td>${S.paradas.map(p=>{const x=S.limites.find(l=>l.parada_id===p.id&&l.maquina_id===m.id);return `<td><input type="number" min="0" style="width:80px" data-lim="${p.id}|${m.id}" placeholder="${+p.lim||0}" value="${x?x.valor:''}"></td>`}).join('')}</tr>`).join('')}</table></div>`:'<span class="mut">Cadastre máquinas e paradas primeiro.</span>')+`</div>`}
+
+function rastreioOP(){
+ if(!BUSCA_OP.trim())return `<div class="card"><h2>🔎 Rastreio de OP</h2><p class="mut">Digite o número da OP acima para ver o caminho da OP pelas máquinas (ordenado pelo número da Operação) e onde houve perda de peças.</p></div>`;
+ const rows=S.lancamentos.filter(l=>String(l.of||'').trim()===String(BUSCA_OP).trim());
+ if(!rows.length)return `<div class="card"><h2>🔎 Rastreio de OP</h2><span class="mut">Nenhum lançamento encontrado para a OP ${esc(BUSCA_OP)}.</span></div>`;
+ const M={};rows.forEach(l=>{const mq=gm(l.maquina_id);const nome=mq?mq.nome:'?';const op=+l.operacao||0;const k=nome+'|'+op;
+  const o=M[k]=M[k]||{nome,op,boas:0,rej:0,prev:0,datas:new Set()};
+  o.boas+=+l.boas||0;o.rej+=+l.rejeitado||0;o.prev+=+l.producao_prevista||0;
+  if(l.data)o.datas.add(l.data);
+ });
+ const A=Object.values(M).sort((a,b)=>a.op-b.op||a.nome.localeCompare(b.nome));
+ let prevBoas=null,perdaTotal=0;
+ const linhas=A.map(o=>{const dif=prevBoas!==null?(prevBoas-o.boas):null;if(dif!==null&&dif>0)perdaTotal+=dif;
+  const alerta=dif!==null&&dif>0?`<span style="color:var(--op);font-weight:700">− ${n0(dif)} peças</span>`:dif!==null?`<span style="color:#39ff88">${dif<0?'+ ':''}${n0(-dif)}</span>`:'—';
+  prevBoas=o.boas;
+  return `<tr><td>${o.op||'—'}</td><td><b>${esc(o.nome)}</b></td><td>${o.datas.size} dia(s)</td><td>${n0(o.boas)}</td><td>${n0(o.rej)}</td><td>${alerta}</td></tr>`}).join('');
+ return `<div class="card"><h2>🔎 Rastreio de OP — ${esc(BUSCA_OP)}</h2>
+ <div class="tw"><table><tr><th>Operação</th><th>Máquina</th><th>Período</th><th>Boas</th><th>Rejeitado</th><th>Diferença p/ etapa anterior</th></tr>${linhas}</table></div>
+ ${perdaTotal>0?`<div class="al r" style="margin-top:10px"><b>⚠ Perda total entre etapas: ${n0(perdaTotal)} peças</b>A diferença entre o que saiu de uma operação e o que entrou na próxima está destacada na tabela acima.</div>`:`<div class="al" style="margin-top:10px;border-color:#39ff88;color:#39ff88"><b>✅ Sem perda entre etapas</b>Os números de peças boas batem entre as operações.</div>`}</div>`}
+
+function lanc(){const ms=S.maquinas.map(m=>({id:m.id,nome:`${(gc(m.cell_id)||{}).nome||'?'} › ${m.nome}`}));const mos=[...new Set(S.lancamentos.map(l=>l.data.slice(0,7)))].sort().reverse(),lst=[...S.lancamentos].filter(l=>!LM||l.data.slice(0,7)===LM).sort((a,b)=>b.data.localeCompare(a.data));
+ return `<div class="card"><h2>Importar HTML do sistema</h2><div class="fl"><input type="file" id="imp-file" accept=".html,.htm"><button class="p" data-imp>Importar HTML</button></div><p class="mut">Selecione o arquivo HTML exportado pelo sistema da fábrica (relatório de apontamentos). O app agrupa as linhas por máquina, dia, turno, OP e parada e grava só o resumo diário.</p></div>
+ <div class="card"><h2>Novo lançamento</h2><div class="fl"><label>Data<input type="date" id="l_d" value="${today}"></label><label>Máquina<select id="l_m">${opt(ms)}</select></label><label>Parada<select id="l_p">${opt(S.paradas)}</select></label><label>Turno<select id="l_t">${tOpt('1','Sem turno')}</select></label><label>Minutos<input type="number" min="0" id="l_n" style="width:90px"></label><button class="p" data-addl>Lançar</button></div></div>
+ <div class="card"><h2>Lançamentos (${lst.length} de ${S.lancamentos.length})</h2><div class="fl" style="margin-bottom:8px"><label>Mês<select data-lmf><option value="">Todos</option>${mos.map(m=>`<option value="${m}"${m===LM?' selected':''}>${m}</option>`).join('')}</select></label></div><div class="tw"><table><tr><th>Data</th><th>Máquina</th><th>Parada</th><th>OF/OP</th><th>Op.</th><th>Turno</th><th>Min</th><th>Boas</th><th>Rej.</th><th></th></tr>${lst.map(l=>`<tr><td>${l.data}</td><td>${esc((gm(l.maquina_id)||{}).nome||'?')}</td><td>${esc((gp(l.parada_id)||{}).nome||'?')}</td><td>${esc(l.of||'')}</td><td>${l.operacao||''}</td><td><select data-lt="${l.id}">${tOpt(l.turno,'—')}</select></td><td><input type="number" style="width:80px" data-lm="${l.id}" value="${l.min}"></td><td>${n0(l.boas||0)}</td><td>${n0(l.rejeitado||0)}</td><td><button data-dl="${l.id}">✕</button></td></tr>`).join('')}</table></div></div>`}
+
+function rel(){const ls=lan(F,...mr(RM)),tot=ls.reduce((s,l)=>s+(+l.min||0),0),by={op:0,ma:0,pr:0};ls.forEach(l=>{const p=gp(l.parada_id);if(p)by[p.cat||'pr']=(by[p.cat||'pr']||0)+(+l.min||0)});const ag=agg(ls),al=lim(RM,F);const obs=(S.obs_mensal.find(o=>o.ym===RM)||{}).texto||'';
+ return `<div class="card fl noprint"><label>Mês<input type="month" id="rm" value="${RM}"></label><button data-print>Imprimir / PDF</button><button data-exph>Exportar HTML</button></div>
+ <div class="card"><h2>🔎 Rastreio de OP</h2><div class="fl"><label>Digite a OP<input id="busca-op" value="${esc(BUSCA_OP)}" placeholder="Ex: 184880"></label><button class="p" data-buscaop>Pesquisar OP</button></div></div>
+ ${rastreioOP()}
+ <div class="card"><h2>Relatório de paradas — ${RM}</h2><table><tr><th>Categoria</th><th>Tempo</th><th>%</th></tr>${Object.keys(CAT).map(k=>`<tr><td>${CAT[k].n}</td><td>${fmt(by[k]||0)}</td><td>${tot?((by[k]||0)/tot*100).toFixed(1):0}%</td></tr>`).join('')}<tr><td><b>Total</b></td><td><b>${fmt(tot)}</b></td><td></td></tr></table></div>
+ <div class="card"><h2>Maiores ofensores</h2><table><tr><th>Parada</th><th>Categoria</th><th>Tempo</th></tr>${ag.slice(0,10).map(x=>`<tr><td>${esc(x.m)}</td><td>${(CAT[x.cat]||CAT.pr).n}</td><td>${fmt(x.min)}</td></tr>`).join('')}</table></div>
+ <div class="card"><h2>Limites em atenção</h2>${al.map(alCard).join('')||'<span class="mut">Nenhuma parada acima de 70% do programado.</span>'}</div>
+ <div class="card"><h2>Observações</h2><textarea data-obs placeholder="Escreva aqui as observações deste mês...">${esc(obs)}</textarea></div>`}
+
+function usersTab(){if(U.role!=='adm')return'<div class="card"><h2>Usuários</h2><span class="mut">Apenas administradores podem gerenciar usuários.</span></div>';
+ return `<div class="card"><h2>Usuários cadastrados</h2><div class="tw"><table><tr><th>Nome</th><th>Email</th><th>Nível</th><th></th></tr>${S.profiles.map(p=>`<tr><td>${esc(p.nome)}</td><td>${esc(p.email)}</td><td><select data-ur="${p.id}"><option value="celula"${p.role==='celula'?' selected':''}>Célula</option><option value="setor"${p.role==='setor'?' selected':''}>Setor</option><option value="adm"${p.role==='adm'?' selected':''}>ADM</option></select></td><td>${p.id===U.id?'(você)':''}</td></tr>`).join('')}</table></div><p class="mut" style="margin-top:8px">Para criar novos usuários: Supabase → Authentication → Users → Add user (marque Auto Confirm).</p></div>
+ <div class="card"><h2>Vínculos de Setor</h2><div class="tw"><table><tr><th>Usuário</th><th>Setor</th><th></th></tr>${S.setor_members.map(sm=>{const pr=S.profiles.find(p=>p.id===sm.user_id),st=S.setores.find(x=>x.id===sm.setor_id);return `<tr><td>${esc(pr?pr.nome:'?')}</td><td>${esc(st?st.nome:'?')}</td><td><button data-dsm="${sm.id}">✕</button></td></tr>`}).join('')}</table></div><div class="fl" style="margin-top:8px"><label>Usuário<select id="sm_u">${S.profiles.filter(p=>p.role==='setor').map(p=>`<option value="${p.id}">${esc(p.nome)}</option>`).join('')}</select></label><label>Setor<select id="sm_s">${S.setores.map(s=>`<option value="${s.id}">${esc(s.nome)}</option>`).join('')}</select></label><button data-addsm>Vincular</button></div></div>
+ <div class="card"><h2>Vínculos de Célula</h2><div class="tw"><table><tr><th>Usuário</th><th>Célula</th><th></th></tr>${S.cell_members.map(cm=>{const pr=S.profiles.find(p=>p.id===cm.user_id),ce=S.cells.find(x=>x.id===cm.cell_id);return `<tr><td>${esc(pr?pr.nome:'?')}</td><td>${esc(ce?ce.nome:'?')}</td><td><button data-dcm="${cm.id}">✕</button></td></tr>`}).join('')}</table></div><div class="fl" style="margin-top:8px"><label>Usuário<select id="cm_u">${S.profiles.filter(p=>p.role==='celula').map(p=>`<option value="${p.id}">${esc(p.nome)}</option>`).join('')}</select></label><label>Célula<select id="cm_c">${S.cells.map(c=>`<option value="${c.id}">${esc(c.nome)}</option>`).join('')}</select></label><button data-addcm>Vincular</button></div></div>`}
+
+function draw(){
+ $('app').innerHTML=`<div class="nav">${[['capa','Capa'],['rel','Relatórios'],['lanc','Lançamentos'],['cad','Cadastros'],['users','Usuários']].filter(([k])=>k!=='users'||U.role==='adm').map(([k,n])=>`<button data-tab="${k}"${tab===k?' class="on"':''}>${n}</button>`).join('')}</div>`
+ +(!S.maquinas.length&&tab==='capa'?`<div class="card">Comece em <b>Cadastros</b> (setor, célula, máquina e paradas).</div>`:'')
+ +({capa,rel,lanc,cad,users:usersTab}[tab]())
+ +(modal&&tab==='capa'&&S.lancamentos.length?`<div class="ov"><div class="md"><h2>⚠ Alertas do mês atual</h2>${agg(lan({setor:'',cell:'',maq:''},...mr(curYM))).slice(0,3).map((x,i)=>`<div class="al c"><b>${i+1}. ${esc(x.m)}</b>${fmt(x.min)}</div>`).join('')}<button class="p" data-close>Entendi</button></div></div>`:'')}
+
+async function doLogin(){const email=$('login-email').value.trim(),senha=$('login-senha').value;if(!email||!senha)return alert('Preencha email e senha');
+ const {error}=await sb.auth.signInWithPassword({email,password:senha});if(error)return alert(error.message==='Invalid login credentials'?'Email ou senha incorretos.':error.message);boot()}
+async function doLogout(){await sb.auth.signOut();location.reload()}
+async function boot(){const {data:{user}}=await sb.auth.getUser();if(!user){$('auth-screen').style.display='block';$('app-main').style.display='none';return}
+ $('auth-screen').style.display='none';$('app-main').style.display='block';U.id=user.id;U.email=user.email;
+ const [pr,se,ce,cm,sm,mq,pa,la,pd,li,ob,cf]=await Promise.all([
+  fetchAll('profiles'),fetchAll('setores'),fetchAll('cells'),
+  fetchAll('cell_members'),fetchAll('setor_members'),fetchAll('maquinas'),
+  fetchAll('paradas'),fetchAll('lancamentos'),fetchAll('prod_mensal'),
+  fetchAll('limites'),fetchAll('obs_mensal'),fetchAll('cfg_calendario')]);
+ S.profiles=pr;S.setores=se;S.cells=ce;S.cell_members=cm;S.setor_members=sm;
+ S.maquinas=mq;S.paradas=pa;S.lancamentos=la;S.prod_mensal=pd;S.limites=li;S.obs_mensal=ob;S.cfg_calendario=cf;
+ const meu=S.profiles.find(p=>p.id===U.id)||{};U.nome=meu.nome||U.email;U.role=meu.role||'celula';
+ $('user-label').textContent=`${U.nome} (${U.role})`;draw()}
+
+document.addEventListener('DOMContentLoaded',()=>{
+ const b=$('btn-login');if(b)b.onclick=doLogin;
+ const lo=$('btn-logout');if(lo)lo.onclick=doLogout;
+});
+
+document.addEventListener('change',async e=>{const t=e.target,d=t.dataset;
+ if(d.f){F[d.f]=t.value;if(d.f==='setor'){F.cell='';F.maq=''}if(d.f==='cell')F.maq='';draw()}
+ else if(d.e){const it=S[d.e].find(x=>x.id===d.id);if(!it)return;it[d.k]=t.type==='number'?+t.value:t.value;
+  const up={[d.k]:it[d.k]};if(d.k.endsWith('_id')&&!up[d.k])up[d.k]=null;
+  const {error}=await sb.from(d.e).update(up).eq('id',d.id);if(error)alert('Erro ao salvar: '+error.message);draw()}
+ else if(d.pr){const[a,tu,f]=d.pr.split('|');const ex=S.prod_mensal.find(x=>x.maquina_id===a&&x.turno===tu&&x.ym===curYM);
+  const val=t.value===''?null:+t.value;
+  if(ex){ex[f]=val;await sb.from('prod_mensal').update({[f]:val}).eq('id',ex.id)}
+  else{const cell=S.maquinas.find(m=>m.id===a)?.cell_id;if(!cell)return;const {data}=await sb.from('prod_mensal').insert({cell_id:cell,maquina_id:a,turno:tu,ym:curYM,[f]:val}).select().single();if(data)S.prod_mensal.push(data)}}
+ else if(d.lim){const[par,mq]=d.lim.split('|');const ex=S.limites.find(x=>x.parada_id===par&&x.maquina_id===mq);const val=t.value===''?null:+t.value;
+  if(ex){if(val===null){await sb.from('limites').delete().eq('id',ex.id);S.limites=S.limites.filter(x=>x.id!==ex.id)}else{ex.valor=val;await sb.from('limites').update({valor:val}).eq('id',ex.id)}}
+  else if(val!==null){const cell=S.maquinas.find(m=>m.id===mq)?.cell_id;if(!cell)return;const {data}=await sb.from('limites').insert({cell_id:cell,parada_id:par,maquina_id:mq,valor:val}).select().single();if(data)S.limites.push(data)}}
+ else if(d.cfg){const ym=curYM;const ex=S.cfg_calendario.find(x=>x.ym===ym);const val=+t.value;
+  if(ex){ex[d.cfg]=val;await sb.from('cfg_calendario').update({[d.cfg]:val}).eq('id',ex.id)}
+  else{const cell=getCellPadrao();if(!cell)return;const {data}=await sb.from('cfg_calendario').insert({cell_id:cell,ym,[d.cfg]:val}).select().single();if(data)S.cfg_calendario.push(data)}draw()}
+ else if(d.lt){const l=S.lancamentos.find(x=>x.id===d.lt);l.turno=t.value;await sb.from('lancamentos').update({turno:t.value}).eq('id',d.lt)}
+ else if(d.lm){const l=S.lancamentos.find(x=>x.id===d.lm);l.min=+t.value;await sb.from('lancamentos').update({min:+t.value}).eq('id',d.lm)}
+ else if('obs'in d){const ex=S.obs_mensal.find(x=>x.ym===RM);const cell=getCellPadrao();if(!cell)return;
+  if(ex){ex.texto=t.value;await sb.from('obs_mensal').update({texto:t.value}).eq('id',ex.id)}
+  else{const {data}=await sb.from('obs_mensal').insert({cell_id:cell,ym:RM,texto:t.value}).select().single();if(data)S.obs_mensal.push(data)}}
+ else if(d.lmf!==undefined){LM=t.value;draw()}
+ else if(t.id==='rm'&&t.value){RM=t.value;draw()}
+ else if(d.ur){const {error}=await sb.from('profiles').update({role:t.value}).eq('id',d.ur);if(error)return alert('Sem permissão: '+error.message);const p=S.profiles.find(x=>x.id===d.ur);p.role=t.value;draw()}});
+
+document.addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;
+ if(d.tab){tab=d.tab;draw()}else if(d.close!==undefined){modal=false;draw()}
+ else if(d.add){const eName=d.add;
+  if(eName==='setores'){const{data}=await sb.from('setores').insert({nome:'Novo setor'}).select().single();if(data)S.setores.push(data)}
+  else if(eName==='cells'){const sid=S.setores[0]?.id;if(!sid)return alert('Crie um setor primeiro');const{data}=await sb.from('cells').insert({nome:'Nova célula',setor_id:sid}).select().single();if(data)S.cells.push(data)}
+  else if(eName==='maquinas'){const cell=getCellPadrao();if(!cell)return alert('Crie uma célula primeiro');const{data}=await sb.from('maquinas').insert({nome:'Nova máquina',cell_id:cell,operacao:0,cap_h:0,prod_mes:0,hdia:8}).select().single();if(data)S.maquinas.push(data)}
+  else if(eName==='paradas'){const cell=getCellPadrao();if(!cell)return alert('Crie uma célula primeiro');const{data}=await sb.from('paradas').insert({nome:'Nova parada',cod:'',cat:'pr',lim:0,cell_id:cell}).select().single();if(data)S.paradas.push(data)}
+  draw()}
+ else if(d.del){const[x,id]=d.del.split(':');await sb.from(x).delete().eq('id',id);S[x]=S[x].filter(y=>y.id!==id);draw()}
+ else if(d.dl){await sb.from('lancamentos').delete().eq('id',d.dl);S.lancamentos=S.lancamentos.filter(y=>y.id!==d.dl);draw()}
+ else if(d.addl!==undefined){const n=+$('l_n').value;if(!$('l_m').value||!$('l_p').value||!n||!$('l_d').value)return alert('Informe data, máquina, parada e minutos');
+  const mq=S.maquinas.find(m=>m.id===$('l_m').value);const cell=mq?.cell_id;if(!cell)return alert('Máquina sem célula');
+  const{data}=await sb.from('lancamentos').insert({cell_id:cell,maquina_id:$('l_m').value,parada_id:$('l_p').value,data:$('l_d').value,turno:$('l_t').value,min:n,created_by:U.id,tipo:'parada'}).select().single();
+  if(data)S.lancamentos.push(data);draw()}
+ else if(d.print!==undefined)window.print();
+ else if(d.exph!==undefined)exportarHTML();
+ else if(d.buscaop!==undefined){BUSCA_OP=$('busca-op').value.trim();draw()}
+ else if(d.imp!==undefined)importarHTML();
+ else if(d.dsm){await sb.from('setor_members').delete().eq('id',d.dsm);S.setor_members=S.setor_members.filter(x=>x.id!==d.dsm);draw()}
+ else if(d.dcm){await sb.from('cell_members').delete().eq('id',d.dcm);S.cell_members=S.cell_members.filter(x=>x.id!==d.dcm);draw()}
+ else if(d.addsm){const u=$('sm_u').value,s=$('sm_s').value;if(!u||!s)return;const{data}=await sb.from('setor_members').insert({user_id:u,setor_id:s}).select().single();if(data)S.setor_members.push(data);draw()}
+ else if(d.addcm){const u=$('cm_u').value,c=$('cm_c').value;if(!u||!c)return;const{data}=await sb.from('cell_members').insert({user_id:u,cell_id:c}).select().single();if(data)S.cell_members.push(data);draw()}});
+
+async function importarHTML(){
+ const inp=$('imp-file');if(!inp.files.length)return alert('Selecione o arquivo HTML exportado pelo sistema.');
+ const file=inp.files[0];const texto=await file.text();
+ const linhas=window.Importador.lerHTML(texto);
+ if(!linhas.length)return alert('Nenhuma linha reconhecida nesse HTML.');
+ const cell=getCellPadrao();if(!cell)return alert('Crie pelo menos um setor e uma célula em Cadastros primeiro.');
+
+ const grupos=window.Importador.agrupar(linhas);
+ const mapaMaq={};S.maquinas.forEach(m=>{mapaMaq[window.Importador.normNome(m.nome)]=m.id});
+ const mapaPar={};S.paradas.forEach(p=>{if(p.cod)mapaPar[String(p.cod).trim()]=p.id});
+
+ let importadas=0,ignoradas=0;const maqNaoEncontradas=new Set();
+
+ for(const g of grupos){
+  const mid=mapaMaq[window.Importador.normNome(g.maquina)];
+  if(!mid){maqNaoEncontradas.add(g.maquina);ignoradas++;continue}
+
+  if(g.isProducao){
+   const {error}=await sb.from('lancamentos').insert({
+    cell_id:cell,maquina_id:mid,parada_id:null,data:g.data,turno:g.turno,
+    min:0,of:g.of,operacao:g.operacao,boas:g.boas,rejeitado:g.rejeitado,
+    producao_prevista:g.producao_prevista,tipo:'producao',created_by:U.id
+   });
+   if(!error)importadas++;else ignoradas++;
+  } else {
+   const {cod,nome}=g.parada;
+   let pid=mapaPar[cod];
+   if(!pid){
+    const np={nome,cod,cat:window.Importador.categorizar(nome),lim:0,cell_id:cell};
+    const {data}=await sb.from('paradas').insert(np).select().single();
+    if(data){pid=data.id;mapaPar[cod]=pid;S.paradas.push(data)}
+   }
+   const {error}=await sb.from('lancamentos').insert({
+    cell_id:cell,maquina_id:mid,parada_id:pid,data:g.data,turno:g.turno,
+    min:g.min,of:g.of,operacao:g.operacao,boas:g.boas,rejeitado:g.rejeitado,
+    producao_prevista:g.producao_prevista,tipo:'parada',created_by:U.id
+   });
+   if(!error)importadas++;else ignoradas++;
+  }
+ }
+
+ let msg=`Importação concluída!\n• ${importadas} registros diários gravados\n• ${ignoradas} ignorados`;
+ if(maqNaoEncontradas.size)msg+=`\n\n⚠ Máquinas não encontradas no cadastro:\n${[...maqNaoEncontradas].join(', ')}`;
+ alert(msg);
+ await boot();
+}
+
+function exportarHTML(){
+ const mesLanc=S.lancamentos.filter(l=>l.data.slice(0,7)===RM);
+ const html=`<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><title>Relatório Gestão de Paradas - ${RM}</title><style>body{background:#07081a;color:#e8ebff;font:14px system-ui;padding:20px;max-width:900px;margin:0 auto}.card{background:#0f1230;border:1px solid #262b66;border-radius:12px;padding:14px;margin-bottom:14px}table{width:100%;border-collapse:collapse}th,td{padding:6px;text-align:left;border-bottom:1px solid #262b66;font-size:13px}</style></head><body><h1>Gestão de Paradas — Relatório ${RM}</h1><div class="card"><h2>Lançamentos do mês (${mesLanc.length})</h2><table><tr><th>Data</th><th>Máquina</th><th>Parada</th><th>OF/OP</th><th>Turno</th><th>Min</th><th>Boas</th><th>Rej.</th></tr>${mesLanc.map(l=>`<tr><td>${esc(l.data)}</td><td>${esc((gm(l.maquina_id)||{}).nome||'?')}</td><td>${esc((gp(l.parada_id)||{}).nome||'?')}</td><td>${esc(l.of||'')}</td><td>${esc(l.turno||'-')}</td><td>${+l.min||0}</td><td>${+l.boas||0}</td><td>${+l.rejeitado||0}</td></tr>`).join('')}</table></div></body></html>`;
+ const blob=new Blob([html],{type:'text/html'}),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=`relatorio-paradas-${RM}.html`;a.click();
+}
+
+sb.auth.onAuthStateChange((event)=>{if(event==='SIGNED_IN')boot();else if(event==='SIGNED_OUT')location.reload()});
+boot();
