@@ -1,5 +1,5 @@
 // ============================================================
-// GESTÃO DE PARADAS - APP PRINCIPAL (V3)
+// GESTÃO DE PARADAS - APP PRINCIPAL (V5)
 // ============================================================
 
 const SUPABASE_URL='https://jjdnxtodpdmvhgeoyehd.supabase.co';
@@ -40,14 +40,33 @@ function getCellPadrao(){return F.cell||(S.cells[0]&&S.cells[0].id)||''}
 function filtros(){const cs=S.cells.filter(c=>!F.setor||c.setor_id===F.setor),ms=S.maquinas.filter(m=>(!F.cell||m.cell_id===F.cell)&&(!F.setor||(gc(m.cell_id)||{}).setor_id===F.setor));
  return `<div class="card fl noprint"><label>De<input type="date" data-f="from" value="${F.from}"></label><label>Até<input type="date" data-f="to" value="${F.to}"></label>
  <label>Setor<select data-f="setor">${opt(S.setores,F.setor,'Todos')}</select></label><label>Célula<select data-f="cell">${opt(cs,F.cell,'Todas')}</select></label><label>Máquina<select data-f="maq">${opt(ms,F.maq,'Todas')}</select></label><label>Turno<select data-f="turno">${tOpt(F.turno,'Todos')}</select></label></div>`}
+
 function capa(){
+ const ms=mset(F);
+ const lsProd=S.lancamentos.filter(l=>ms.has(l.maquina_id)&&l.data>=F.from&&l.data<=F.to&&(!F.turno||l.turno===F.turno));
+ const totBoas=lsProd.reduce((a,l)=>a+(+l.boas||0),0);
+ const totRej =lsProd.reduce((a,l)=>a+(+l.rejeitado||0),0);
+ const totProg=lsProd.reduce((a,l)=>a+(+l.producao_prevista||0),0);
+ const base=totProg>0?totProg:(totBoas+totRej);
+ const pctQual=base>0?totBoas/base:0;
+ const pctNQ = base>0?totRej/base:0;
+
  const ls=lan(F,F.from,F.to),tot=ls.reduce((s,l)=>s+(+l.min||0),0),by={op:0,ma:0,pr:0};ls.forEach(l=>{const p=gp(l.parada_id);if(p)by[p.cat||'pr']=(by[p.cat||'pr']||0)+(+l.min||0)});
  const top=agg(ls).slice(0,10),cm=agg(lan(F,...mr(curYM))),pm=agg(lan(F,...mr(prevYM)));
  const pmap=Object.fromEntries(pm.map(x=>[x.m,x.min])),cmap=Object.fromEntries(cm.map(x=>[x.m,x.min])),c10=[...new Set([...cm,...pm].map(x=>x.m))].map(m=>({m,cur:cmap[m]||0,prv:pmap[m]||0})).sort((a,b)=>Math.max(b.cur,b.prv)-Math.max(a.cur,a.prv)).slice(0,10),mx=Math.max(1,...c10.map(x=>Math.max(x.cur,x.prv)));
  const al=lim(curYM,F);
- return filtros()+(al.length?`<div class="card"><h2>⚠ Atenção — limites de tempo (mês atual)</h2>${al.map(alCard).join('')}</div>`:'')
+
+ return filtros()
+ +(al.length?`<div class="card"><h2>⚠ Atenção — limites de tempo (mês atual)</h2>${al.map(alCard).join('')}</div>`:'')
  +`<div class="card"><h2>🔥 3 paradas mais críticas do mês atual</h2>${cm.slice(0,3).map((x,i)=>`<div class="al c"><b>${i+1}. ${esc(x.m)} <span class="mut">(${(CAT[x.cat]||CAT.pr).n})</span></b>${fmt(x.min)} no mês</div>`).join('')||'<span class="mut">Sem lançamentos no mês atual.</span>'}</div>`
- +`<div class="kp"><div class="kpi" style="color:var(--ac);border-top-color:var(--ac)"><b>${fmt(tot)}</b><span>Total parado no período</span></div>${Object.keys(CAT).map(k=>`<div class="kpi" style="border-top-color:${CAT[k].c};color:${CAT[k].c}"><b>${fmt(by[k]||0)}</b><span>${CAT[k].n} · ${tot?((by[k]||0)/tot*100).toFixed(1):0}%</span></div>`).join('')}${dispPerf()}</div>`+resChart()
+ +`<div class="kp">
+   <div class="kpi" style="color:var(--ac);border-top-color:var(--ac)"><b>${fmt(tot)}</b><span>Total parado no período</span></div>
+   ${Object.keys(CAT).map(k=>`<div class="kpi" style="border-top-color:${CAT[k].c};color:${CAT[k].c}"><b>${fmt(by[k]||0)}</b><span>${CAT[k].n} · ${tot?((by[k]||0)/tot*100).toFixed(1):0}%</span></div>`).join('')}
+   <div class="kpi" style="border-top-color:#00e5ff;color:#00e5ff"><b>${n0(totBoas)}</b><span>Boas (qualidade)<br>Programado ${n0(totProg)} · Sucata ${n0(totRej)}</span></div>
+   <div class="kpi" style="border-top-color:#39ff88;color:#39ff88"><b>${pc(pctQual)}</b><span>Qualidade<br>${n0(totBoas)} boas de ${n0(base)}</span></div>
+   <div class="kpi" style="border-top-color:#ff4d6d;color:#ff4d6d"><b>${pc(pctNQ)}</b><span>Não qualidade (sucata)<br>${n0(totRej)} sucata de ${n0(base)}</span></div>
+   ${dispPerf()}
+ </div>`+resChart()
  +`<div class="cols"><div class="card"><h2>Principais ofensores (período)</h2>${bars(top,top[0]&&top[0].min)}</div>
  <div class="card"><h2>Top 10 do mês atual vs mês anterior</h2><div class="mut" style="margin-bottom:6px"><span style="color:var(--cur)">■ Mês atual (${curYM})</span> · <span style="color:var(--prv)">■ Mês anterior (${prevYM})</span></div>${c10.map(x=>`<div class="row"><div class="l" title="${esc(x.m)}">${esc(x.m)}</div><div><div class="t s"><i style="width:${x.cur/mx*100}%;background:var(--cur);color:var(--cur)"></i></div><div class="t s"><i style="width:${x.prv/mx*100}%;background:var(--prv);color:var(--prv)"></i></div></div><div class="v"><span style="color:var(--cur)">${fmt(x.cur)}</span><br><span style="color:var(--prv)">${fmt(x.prv)}</span></div></div>`).join('')||'<span class="mut">Sem dados.</span>'}</div></div>`+prodHTML()}
 
@@ -240,7 +259,6 @@ async function importarHTML(){
  const cell=getCellPadrao();if(!cell)return alert('Crie pelo menos um setor e uma célula em Cadastros primeiro.');
 
  const grupos=window.Importador.agrupar(linhas);
-
  const mapaMaq={};S.maquinas.forEach(m=>{mapaMaq[window.Importador.normNome(m.nome)]=m.id});
  const mapaPar={};S.paradas.forEach(p=>{if(p.cod)mapaPar[String(p.cod).trim()]=p.id});
 
