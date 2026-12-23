@@ -1,10 +1,8 @@
 // ============================================================
-// IMPORTADOR DO HTML DA FÁBRICA
-// Lê o relatório de apontamentos e importa para o Supabase
+// IMPORTADOR DO HTML DA FÁBRICA (V2 - normalizado)
 // ============================================================
 
 window.Importador = {
-  // Converte HH:MM:SS para minutos decimais
   hmsParaMin(str) {
     if (!str) return 0;
     const p = String(str).trim().split(':').map(Number);
@@ -12,16 +10,28 @@ window.Importador = {
     return (p[0] || 0) * 60 + (p[1] || 0) + (p[2] || 0) / 60;
   },
 
-  // Converte 01/09/2026 para 2026-09-01
   dataBR(str) {
     if (!str) return '';
-    const s = String(str).trim();
-    const m = s.match(/(\d{2})\/(\d{2})\/(\d{4})/);
+    const m = String(str).trim().match(/(\d{2})\/(\d{2})\/(\d{4})/);
     if (!m) return '';
     return `${m[3]}-${m[2]}-${m[1]}`;
   },
 
-  // Lê o HTML e devolve uma lista de linhas estruturadas
+  // Normaliza nome de máquina: "PR - 70" / "PR-070" / "pr-70" -> "PR-70"
+  normNome(s) {
+    if (!s) return '';
+    return String(s)
+      .toUpperCase()
+      .replace(/\s+/g, '')          // tira espaços
+      .replace(/-/g, '-');          // mantém hífen
+  },
+
+  numBR(s) {
+    if (!s) return 0;
+    const n = parseFloat(String(s).replace(/\./g, '').replace(',', '.'));
+    return isNaN(n) ? 0 : n;
+  },
+
   lerHTML(textoHTML) {
     const parser = new DOMParser();
     const doc = parser.parseFromString(textoHTML, 'text/html');
@@ -32,10 +42,6 @@ window.Importador = {
       const tds = [...tr.querySelectorAll('td')].map(td => td.textContent.trim());
       if (tds.length < 15) return;
 
-      // Estrutura do HTML da fábrica:
-      // 0: &nbsp; | 1: Máquina | 2: Data | 3: Hora início | 4: Hora término
-      // 5: Hora | 6: Turno | 7: Registro | 8: Ordem Produção (OP) | 9: Descrição produto
-      // 10: Operador | 11: Operação | 12: Duração | 13: Produção Prevista | 14: Produção | 15: Rejeitado | 16: Boas
       const maquina = tds[1] || '';
       const data = this.dataBR(tds[2]);
       if (!maquina || !data) return;
@@ -64,13 +70,6 @@ window.Importador = {
     return out;
   },
 
-  numBR(s) {
-    if (!s) return 0;
-    const n = parseFloat(String(s).replace(/\./g, '').replace(',', '.'));
-    return isNaN(n) ? 0 : n;
-  },
-
-  // Extrai código e nome da parada do texto "0012 - SEM EXPEDIENTE [ Parada Prevista ]"
   parseParada(registro) {
     const limpo = String(registro).replace(/\s*\[.*?\]\s*/g, '').trim();
     const m = limpo.match(/^(\d+)\s*-\s*(.+)$/);
@@ -78,7 +77,6 @@ window.Importador = {
     return { cod: '', nome: limpo || 'Parada sem nome' };
   },
 
-  // Categoria heurística da parada
   categorizar(registro) {
     const r = String(registro).toLowerCase();
     if (/manut|quebra|falha mec|eletr|hidraul|pneumat/.test(r)) return 'ma';
